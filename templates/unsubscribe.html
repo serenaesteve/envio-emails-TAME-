@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Baja de suscripción – TAME Formación</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root{--azul:#5a7f8f;--azul-d:#3d5f6e;--dorado:#b5a050;--dorado-l:#d4bc6a;--blanco:#fff;--crema:#f7f7f5;--gris-l:#e8e8e4;--gris-t:#888880;--negro:#1a1a18;--verde:#4a7c59;--verde-bg:#edf5f0;--rojo:#a04040;--rojo-bg:#faeaea;}
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'DM Sans',sans-serif;background:var(--crema);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:2rem;}
+  .card{background:var(--blanco);border:1px solid var(--gris-l);border-radius:16px;width:100%;max-width:440px;overflow:hidden;box-shadow:0 4px 20px rgba(61,95,110,0.1);}
+  .card-top{background:var(--azul-d);padding:2rem;text-align:center;position:relative;}
+  .card-top::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--dorado),var(--dorado-l),var(--dorado));}
+  .badge{display:inline-block;background:rgba(255,255,255,0.15);color:#fff;font-family:'Cormorant Garamond',serif;font-size:0.85rem;letter-spacing:0.12em;padding:3px 12px;border-radius:20px;margin-bottom:1rem;text-transform:uppercase;}
+  .card-title{font-family:'Cormorant Garamond',serif;font-size:1.5rem;font-weight:600;color:#fff;}
+  .card-body{padding:2rem;text-align:center;}
+  .icon{font-size:2.5rem;margin-bottom:1rem;}
+  .msg{font-size:0.95rem;color:var(--gris-t);line-height:1.65;margin-bottom:1rem;}
+  .email{font-weight:600;color:var(--azul-d);}
+  .ok{color:var(--verde);}
+  .err{color:var(--rojo);}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="card-top">
+    <div class="badge">TAME Formación</div>
+    <div class="card-title">Baja de suscripción</div>
+  </div>
+  <div class="card-body">
+    {% if success %}
+    <div class="icon ok">✓</div>
+    <p class="msg">La dirección <span class="email">{{ email }}</span> ha sido dada de baja correctamente.<br>No recibirás más comunicaciones de TAME Formación.</p>
+    {% else %}
+    <div class="icon err">✗</div>
+    <p class="msg err">El enlace de baja no es válido o ya ha sido utilizado.</p>
+    {% endif %}
+  </div>
+</div>
+</body>
+</html>

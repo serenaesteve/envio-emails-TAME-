@@ -1,0 +1,783 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – Email Automation TAME{% endblock %}
+
+{% block content %}
+<main>
+
+  <div class="page-header">
+    <div class="section-label">TAME Formación · Automatización</div>
+    <h1 class="page-title">Panel de Email</h1>
+    <p class="page-sub">Gestiona campañas, destinatarios y configuración SMTP</p>
+  </div>
+
+  <!-- STATS -->
+  <div class="grid-4" style="margin-bottom:2rem;">
+    <div class="stat-card">
+      <div class="stat-icon">✉️</div><div>
+        <div class="stat-label">Campañas</div>
+        <div class="stat-value">{{ campaigns|length }}</div>
+      </div>
+    </div>
+    <div class="stat-card gold">
+      <div class="stat-icon">▶</div><div>
+        <div class="stat-label">Activas</div>
+        <div class="stat-value">{{ campaigns|selectattr('active','equalto',1)|list|length }}</div>
+      </div>
+    </div>
+    <div class="stat-card verde">
+      <div class="stat-icon">✓</div><div>
+        <div class="stat-label">Enviados</div>
+        <div class="stat-value">{{ total_sent }}</div>
+      </div>
+    </div>
+    <div class="stat-card rojo">
+      <div class="stat-icon">✗</div><div>
+        <div class="stat-label">Errores</div>
+        <div class="stat-value">{{ total_error }}</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('tab-campanas',this)">Campañas</button>
+    <button class="tab-btn" onclick="switchTab('tab-destinatarios',this)">Destinatarios</button>
+    <button class="tab-btn" onclick="switchTab('tab-config',this)">Configuración</button>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════════ TAB CAMPAÑAS -->
+  <div id="tab-campanas" class="tab-content active">
+    <div class="grid-2" style="align-items:start;">
+
+      <!-- izquierda: nueva campaña -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem;">
+        <div class="card">
+          <div class="card-title gold">Nueva Campaña</div>
+          <form method="POST" action="/campaigns/add" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+              <label>Nombre</label>
+              <input type="text" name="name" placeholder="Ej: Newsletter Mayo" required>
+            </div>
+            <div class="form-group">
+              <label>Asunto</label>
+              <input type="text" name="subject" placeholder="Hola {{nombre}}, novedades de TAME" required>
+            </div>
+            <div class="form-group">
+              <label>Cuerpo</label>
+              <textarea name="body" placeholder="Escribe el mensaje…" required></textarea>
+              <div class="form-hint">Variables: <code class="chip">{{nombre}}</code> <code class="chip">{{email}}</code> <code class="chip">{{baja}}</code></div>
+            </div>
+            {% if templates %}
+            <div class="form-group">
+              <label>Cargar plantilla</label>
+              <select id="tpl-select" onchange="cargarPlantilla(this.value)">
+                <option value="">— Selecciona una plantilla —</option>
+                {% for t in templates %}
+                <option value="{{ t.id }}">{{ t.name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% endif %}
+            <div class="form-row">
+              <div class="form-group">
+                <label>Intervalo (horas)</label>
+                <input type="number" name="interval_hours" value="1" min="1" max="168" required>
+              </div>
+              <div class="form-group">
+                <label>Pausa entre envíos (seg)</label>
+                <input type="number" name="delay_seconds" value="0" min="0" max="60">
+                <div class="form-hint">0 = sin pausa</div>
+              </div>
+            </div>
+            {% if groups %}
+            <div class="form-group">
+              <label>Grupo destinatario</label>
+              <select name="group_id">
+                <option value="">Todos los activos</option>
+                {% for g in groups %}
+                <option value="{{ g.id }}">{{ g.name }} ({{ group_counts.get(g.id, 0) }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            {% endif %}
+            <div class="form-group">
+              <label>Adjunto (opcional)</label>
+              <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg,.gif,.doc,.docx,.xls,.xlsx,.txt"
+                style="font-size:0.82rem;padding:0.34rem 0.6rem;border:1.5px solid var(--gris-l);border-radius:7px;background:var(--crema);cursor:pointer;width:100%;">
+            </div>
+            <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:1rem;">
+              <input type="checkbox" name="is_oneshot" id="is_oneshot" onchange="toggleSchedule(this)">
+              <label for="is_oneshot" style="margin:0;text-transform:none;font-size:0.85rem;letter-spacing:0;font-weight:400;">Envío único (programado)</label>
+            </div>
+            <div class="form-group" id="scheduled-at-wrap" style="display:none;">
+              <label>Fecha y hora de envío</label>
+              <input type="datetime-local" name="scheduled_at" id="scheduled_at">
+            </div>
+            <button type="submit" class="btn btn-gold btn-full">+ Crear campaña</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- derecha: lista campañas + log -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem;">
+        <div class="card">
+          <div class="card-title">Campañas <span style="font-family:'DM Sans';font-size:0.8rem;color:var(--gris-t);font-weight:400;">({{ campaigns|length }})</span></div>
+          {% if campaigns %}
+          {% for c in campaigns %}
+          {% set stats = campaign_stats.get(c.id, {'ok': 0, 'err': 0}) %}
+          {% set dest_count = group_counts.get(c.group_id, all_active) if c.group_id else all_active %}
+          <div style="border:1px solid var(--gris-l);border-radius:10px;padding:1.1rem;margin-bottom:0.85rem;{% if c.active %}border-left:3px solid var(--dorado);{% endif %}">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;margin-bottom:0.5rem;">
+              <div>
+                <div style="font-family:'Cormorant Garamond',serif;font-size:1.1rem;font-weight:600;color:var(--azul-d);">{{ c.name }}</div>
+                <div style="font-size:0.78rem;color:var(--gris-t);margin-top:1px;font-style:italic;">{{ c.subject }}</div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:3px;">
+                <span class="badge {{ 'badge-verde' if c.active else 'badge-muted' }}">{{ 'Activa' if c.active else 'Pausada' }}</span>
+                {% if c.is_oneshot %}<span class="badge badge-dorado" style="font-size:0.65rem;">Único</span>{% endif %}
+              </div>
+            </div>
+            <div style="font-size:0.76rem;color:var(--gris-t);margin-bottom:0.6rem;display:flex;gap:0.75rem;flex-wrap:wrap;">
+              {% if not c.is_oneshot %}<span>⏱ Cada {{ c.interval_hours }}h</span>{% endif %}
+              {% if c.delay_seconds %}<span>⏳ {{ c.delay_seconds }}s/email</span>{% endif %}
+              <span>👥 {{ dest_count }} dest.</span>
+              {% if c.attachment %}<span>📎 adjunto</span>{% endif %}
+              {% if c.last_sent %}<span>✓ {{ c.last_sent[:16].replace('T',' ') }}</span>{% endif %}
+              {% if c.next_send and c.active %}<span>→ {{ c.next_send[:16].replace('T',' ') }}</span>{% endif %}
+            </div>
+            {% if stats.ok or stats.err %}
+            <div style="display:flex;gap:0.5rem;margin-bottom:0.7rem;">
+              <span style="font-size:0.73rem;background:var(--verde-bg);color:var(--verde);border:1px solid #b8ddc4;border-radius:20px;padding:2px 8px;">✓ {{ stats.ok }}</span>
+              {% if stats.err %}<span style="font-size:0.73rem;background:var(--rojo-bg);color:var(--rojo);border:1px solid #e8b8b8;border-radius:20px;padding:2px 8px;">✗ {{ stats.err }}</span>{% endif %}
+            </div>
+            {% endif %}
+            <div style="background:var(--crema);border:1px solid var(--gris-l);border-radius:6px;padding:0.5rem 0.7rem;font-size:0.79rem;color:var(--gris-t);margin-bottom:0.8rem;max-height:50px;overflow:hidden;font-style:italic;">
+              {{ c.body[:130] }}{% if c.body|length > 130 %}…{% endif %}
+            </div>
+            <div class="actions">
+              <form method="POST" action="/campaigns/{{ c.id }}/toggle">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm {{ 'btn-outline' if c.active else 'btn-gold' }}">{{ '⏸ Pausar' if c.active else '▶ Activar' }}</button>
+              </form>
+              <button class="btn btn-verde btn-sm" onclick="sendNow({{ c.id }})">Enviar ahora</button>
+              <button class="btn btn-outline btn-sm" onclick="abrirEditarCampana({{ c.id }})">Editar</button>
+              <button class="btn btn-outline btn-sm" onclick="previsualizarCampana({{ c.id }})">Previsualizar</button>
+              <form method="POST" action="/campaigns/{{ c.id }}/duplicate">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-outline btn-sm">Duplicar</button>
+              </form>
+              <form method="POST" action="/campaigns/{{ c.id }}/delete" onsubmit="return confirm('¿Eliminar campaña?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger btn-sm">Eliminar</button>
+              </form>
+            </div>
+          </div>
+          {% endfor %}
+          {% else %}
+          <div class="empty-state"><span class="serif">Sin campañas</span>Crea la primera en el panel izquierdo.</div>
+          {% endif %}
+        </div>
+
+        <!-- LOG -->
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;border-bottom:1px solid var(--gris-l);padding-bottom:0.6rem;">
+            <div class="card-title" style="border:none;margin:0;padding:0;">Registro de envíos</div>
+            {% if logs %}<a href="/log/export" class="btn btn-outline btn-sm">⬇ CSV</a>{% endif %}
+          </div>
+          {% if logs %}
+          <div style="margin-bottom:0.75rem;">
+            <input type="text" id="log-search" oninput="filtrarLog()" placeholder="Buscar en el log…" style="width:100%;">
+          </div>
+          <div style="margin-bottom:0.75rem;display:flex;gap:0.4rem;flex-wrap:wrap;">
+            <button class="btn btn-sm btn-outline log-filter active-filter" onclick="filtrarLogStatus('',this)">Todos</button>
+            <button class="btn btn-sm btn-outline log-filter" onclick="filtrarLogStatus('ok',this)">Enviados</button>
+            <button class="btn btn-sm btn-outline log-filter" onclick="filtrarLogStatus('error',this)">Errores</button>
+          </div>
+          <div class="table-wrap">
+            <table id="log-table">
+              <thead>
+                <tr><th>Fecha</th><th>Campaña</th><th>Destinatario</th><th>Estado</th></tr>
+              </thead>
+              <tbody>
+                {% for l in logs %}
+                <tr data-status="{{ l.status }}">
+                  <td style="white-space:nowrap;color:var(--gris-t);font-size:0.78rem;">{{ l.sent_at[:16].replace('T',' ') }}</td>
+                  <td style="font-weight:500;font-size:0.83rem;">{{ l.campaign_name }}</td>
+                  <td style="color:var(--gris-t);font-size:0.82rem;">{{ l.recipient_email }}</td>
+                  <td>
+                    {% if l.status == 'ok' %}
+                    <span class="badge badge-verde">Enviado</span>
+                    {% else %}
+                    <span class="badge badge-rojo" title="{{ l.error }}">Error</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty-state"><span class="serif">Sin registros</span>Los envíos aparecerán aquí.</div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════ TAB DESTINATARIOS -->
+  <div id="tab-destinatarios" class="tab-content">
+    <div class="grid-2" style="align-items:start;">
+
+      <!-- izquierda: añadir + grupos + blacklist -->
+      <div style="display:flex;flex-direction:column;gap:1.5rem;">
+
+        <!-- Añadir destinatario -->
+        <div class="card">
+          <div class="card-title">Añadir destinatario</div>
+          <form method="POST" action="/recipients/add" style="margin-bottom:1.25rem;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-row">
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Nombre</label>
+                <input type="text" name="name" placeholder="Nombre completo" required>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label>Email</label>
+                <input type="email" name="email" placeholder="correo@ejemplo.com" required>
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm" style="margin-top:0.75rem;">Añadir</button>
+          </form>
+          <form method="POST" action="/recipients/upload" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <label for="upload-file" style="margin:0;text-transform:none;font-size:0.82rem;letter-spacing:0;font-weight:500;color:var(--azul-d);white-space:nowrap;">Importar CSV/Excel:</label>
+              <input type="file" id="upload-file" name="file" accept=".csv,.xlsx" required
+                style="flex:1;min-width:0;font-size:0.82rem;padding:0.34rem 0.6rem;border:1.5px solid var(--gris-l);border-radius:7px;background:var(--crema);cursor:pointer;">
+              <button type="submit" class="btn btn-outline btn-sm" style="white-space:nowrap;">Subir</button>
+            </div>
+            <div class="form-hint" style="margin-top:0.3rem;">Columnas: <strong>nombre</strong> y <strong>email</strong></div>
+          </form>
+        </div>
+
+        <!-- Grupos -->
+        <div class="card">
+          <div class="card-title">Grupos</div>
+          <form method="POST" action="/groups/add" style="margin-bottom:1rem;display:flex;gap:0.5rem;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="text" name="name" placeholder="Nombre del grupo" required style="flex:1;">
+            <button type="submit" class="btn btn-primary btn-sm">Crear</button>
+          </form>
+          {% if groups %}
+          <div style="display:flex;flex-direction:column;gap:0.4rem;">
+            {% for g in groups %}
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:0.5rem 0.75rem;border:1px solid var(--gris-l);border-radius:8px;">
+              <span style="font-weight:500;font-size:0.88rem;">{{ g.name }} <span style="color:var(--gris-t);font-size:0.78rem;">({{ group_counts.get(g.id, 0) }} activos)</span></span>
+              <form method="POST" action="/groups/{{ g.id }}/delete" onsubmit="return confirm('¿Eliminar grupo?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger btn-sm">Eliminar</button>
+              </form>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="empty-state"><span class="serif">Sin grupos</span>Crea el primero arriba.</div>
+          {% endif %}
+        </div>
+
+        <!-- Blacklist -->
+        <div class="card">
+          <div class="card-title rojo">Blacklist</div>
+          <form method="POST" action="/blacklist/add" style="margin-bottom:1rem;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="form-group">
+              <label>Email</label>
+              <input type="email" name="email" placeholder="nunca@enviar.com" required>
+            </div>
+            <div class="form-group">
+              <label>Motivo (opcional)</label>
+              <input type="text" name="reason" placeholder="Baja manual, rebote…">
+            </div>
+            <button type="submit" class="btn btn-danger btn-sm">Añadir a blacklist</button>
+          </form>
+          {% if blacklist %}
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Email</th><th>Motivo</th><th></th></tr></thead>
+              <tbody>
+                {% for b in blacklist %}
+                <tr>
+                  <td style="font-size:0.83rem;">{{ b.email }}</td>
+                  <td style="font-size:0.78rem;color:var(--gris-t);">{{ b.reason or '—' }}</td>
+                  <td>
+                    <form method="POST" action="/blacklist/{{ b.id }}/delete">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Eliminar</button>
+                    </form>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty-state"><span class="serif">Blacklist vacía</span></div>
+          {% endif %}
+        </div>
+
+      </div>
+
+      <!-- derecha: tabla destinatarios -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;border-bottom:1px solid var(--gris-l);padding-bottom:0.6rem;">
+          <div class="card-title" style="border:none;margin:0;padding:0;">Destinatarios ({{ recipients|length }})</div>
+          <span style="font-size:0.78rem;color:var(--gris-t);">{{ all_active }} activos</span>
+        </div>
+        <input type="text" id="recip-search" oninput="filtrarDestinatarios()" placeholder="Buscar por nombre o email…" style="width:100%;margin-bottom:0.75rem;">
+        {% if groups %}
+        <div style="margin-bottom:0.75rem;display:flex;gap:0.4rem;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-outline recip-filter active-filter" onclick="filtrarGrupo(0,this)">Todos</button>
+          {% for g in groups %}
+          <button class="btn btn-sm btn-outline recip-filter" onclick="filtrarGrupo({{ g.id }},this)">{{ g.name }}</button>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% if recipients %}
+        <div class="table-wrap">
+          <table id="recip-table">
+            <thead><tr><th>Nombre</th><th>Email</th><th>Grupos</th><th>Estado</th><th></th></tr></thead>
+            <tbody>
+              {% for r in recipients %}
+              <tr data-name="{{ r.name|lower }}" data-email="{{ r.email|lower }}"
+                  data-groups="{{ recipient_groups.get(r.id, [])|map(attribute='id')|join(',') }}">
+                <td style="font-weight:500;font-size:0.85rem;">{{ r.name }}</td>
+                <td style="color:var(--gris-t);font-size:0.8rem;">{{ r.email }}</td>
+                <td>
+                  <div style="display:flex;gap:3px;flex-wrap:wrap;">
+                    {% for grp in recipient_groups.get(r.id, []) %}
+                    <form method="POST" action="/groups/{{ grp.id }}/recipients/{{ r.id }}/toggle" style="display:inline;">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="badge badge-azul" style="border:none;cursor:pointer;font-size:0.68rem;">{{ grp.name }} ×</button>
+                    </form>
+                    {% endfor %}
+                    {% if groups %}
+                    <button class="badge badge-muted" style="border:none;cursor:pointer;font-size:0.68rem;" onclick="abrirAsignarGrupo({{ r.id }})">+ grupo</button>
+                    {% endif %}
+                  </div>
+                </td>
+                <td>
+                  <form method="POST" action="/recipients/{{ r.id }}/toggle" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="toggle-btn {{ 'on' if r.active else '' }}">
+                      <div class="toggle-pill"></div>{{ 'Activo' if r.active else 'Inactivo' }}
+                    </button>
+                  </form>
+                </td>
+                <td>
+                  <div class="actions">
+                    <button class="btn btn-outline btn-sm" onclick="abrirEditarDestinatario({{ r.id }},'{{ r.name|replace("'","\\'")|e }}','{{ r.email|e }}')">Editar</button>
+                    <form method="POST" action="/recipients/{{ r.id }}/delete" onsubmit="return confirm('¿Eliminar?')">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Eliminar</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state"><span class="serif">Sin destinatarios</span></div>
+        {% endif %}
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ══════════════════════════════════════════════════ TAB CONFIGURACIÓN -->
+  <div id="tab-config" class="tab-content">
+    <div class="grid-2" style="align-items:start;">
+
+      <!-- SMTP -->
+      <div class="card">
+        <div class="card-title gold">Configuración SMTP</div>
+        <form method="POST" action="/smtp">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-row">
+            <div class="form-group">
+              <label>Servidor SMTP</label>
+              <input type="text" name="host" placeholder="smtp.gmail.com" value="{{ smtp.host if smtp else '' }}" required>
+            </div>
+            <div class="form-group">
+              <label>Puerto</label>
+              <input type="number" name="port" placeholder="587" value="{{ smtp.port if smtp else '587' }}" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Email remitente</label>
+            <input type="email" name="email" value="{{ smtp.email if smtp else '' }}" required>
+          </div>
+          <div class="form-group">
+            <label>Contraseña / App Password</label>
+            <input type="password" name="password" placeholder="••••••••" value="{{ smtp.password if smtp else '' }}" required>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1rem;">
+            <input type="checkbox" name="use_tls" id="use_tls" {% if not smtp or smtp.use_tls %}checked{% endif %}>
+            <label for="use_tls" style="margin:0;text-transform:none;font-size:0.85rem;letter-spacing:0;font-weight:400;">Usar TLS (STARTTLS)</label>
+          </div>
+          <div style="display:flex;gap:0.5rem;">
+            <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="testSmtp()">Probar conexión</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Plantillas -->
+      <div class="card">
+        <div class="card-title">Plantillas de email</div>
+        <form method="POST" action="/templates/add" style="margin-bottom:1.25rem;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="form-group">
+            <label>Nombre de la plantilla</label>
+            <input type="text" name="name" placeholder="Ej: Bienvenida alumnos" required>
+          </div>
+          <div class="form-group">
+            <label>Asunto</label>
+            <input type="text" name="subject" placeholder="Asunto del email" required>
+          </div>
+          <div class="form-group">
+            <label>Cuerpo</label>
+            <textarea name="body" placeholder="Texto del email…" required></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Guardar plantilla</button>
+        </form>
+        {% if templates %}
+        <div style="display:flex;flex-direction:column;gap:0.5rem;">
+          {% for t in templates %}
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:0.6rem 0.75rem;border:1px solid var(--gris-l);border-radius:8px;">
+            <div>
+              <div style="font-weight:500;font-size:0.88rem;">{{ t.name }}</div>
+              <div style="font-size:0.76rem;color:var(--gris-t);font-style:italic;">{{ t.subject }}</div>
+            </div>
+            <form method="POST" action="/templates/{{ t.id }}/delete">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-danger btn-sm">Eliminar</button>
+            </form>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state"><span class="serif">Sin plantillas</span>Guarda la primera arriba.</div>
+        {% endif %}
+      </div>
+
+    </div>
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════════════════════════════ MODALES -->
+
+<!-- Editar Campaña -->
+<div id="modal-editar-campana" class="modal-overlay" onclick="cerrarModalSiOverlay(event,'modal-editar-campana')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="card-title gold" style="border:none;margin:0;padding:0;">Editar Campaña</div>
+      <button class="modal-close" onclick="cerrarModal('modal-editar-campana')">×</button>
+    </div>
+    <form id="form-editar-campana" method="POST" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label>Nombre</label><input type="text" name="name" id="ec-name" required></div>
+      <div class="form-group"><label>Asunto</label><input type="text" name="subject" id="ec-subject" required></div>
+      <div class="form-group">
+        <label>Cuerpo</label>
+        <textarea name="body" id="ec-body" required></textarea>
+        <div class="form-hint">Variables: <code class="chip">{{nombre}}</code> <code class="chip">{{email}}</code> <code class="chip">{{baja}}</code></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Intervalo (h)</label><input type="number" name="interval_hours" id="ec-hours" min="1" max="168" required></div>
+        <div class="form-group"><label>Pausa (seg)</label><input type="number" name="delay_seconds" id="ec-delay" min="0" max="60"></div>
+      </div>
+      {% if groups %}
+      <div class="form-group">
+        <label>Grupo</label>
+        <select name="group_id" id="ec-group">
+          <option value="">Todos los activos</option>
+          {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div style="display:flex;align-items:center;gap:0.6rem;margin-bottom:0.75rem;">
+        <input type="checkbox" name="is_oneshot" id="ec-oneshot" onchange="toggleScheduleEdit(this)">
+        <label for="ec-oneshot" style="margin:0;text-transform:none;font-size:0.85rem;letter-spacing:0;font-weight:400;">Envío único</label>
+      </div>
+      <div class="form-group" id="ec-scheduled-wrap" style="display:none;">
+        <label>Fecha y hora</label>
+        <input type="datetime-local" name="scheduled_at" id="ec-scheduled">
+      </div>
+      <div class="form-group" id="ec-attachment-info" style="display:none;">
+        <label>Adjunto actual</label>
+        <div style="display:flex;align-items:center;gap:0.5rem;">
+          <span id="ec-attachment-name" style="font-size:0.83rem;color:var(--gris-t);"></span>
+          <label style="margin:0;text-transform:none;display:flex;align-items:center;gap:4px;font-size:0.8rem;cursor:pointer;">
+            <input type="checkbox" name="remove_attachment"> Eliminar adjunto
+          </label>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Nuevo adjunto (opcional)</label>
+        <input type="file" name="attachment" accept=".pdf,.png,.jpg,.jpeg,.gif,.doc,.docx,.xls,.xlsx,.txt"
+          style="font-size:0.82rem;padding:0.34rem 0.6rem;border:1.5px solid var(--gris-l);border-radius:7px;background:var(--crema);cursor:pointer;width:100%;">
+      </div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="submit" class="btn btn-gold">Guardar cambios</button>
+        <button type="button" class="btn btn-outline" onclick="cerrarModal('modal-editar-campana')">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Vista Previa -->
+<div id="modal-preview" class="modal-overlay" onclick="cerrarModalSiOverlay(event,'modal-preview')">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="card-title" style="border:none;margin:0;padding:0;">Vista previa del email</div>
+      <button class="modal-close" onclick="cerrarModal('modal-preview')">×</button>
+    </div>
+    <div id="preview-destinatario" style="font-size:0.78rem;color:var(--gris-t);margin-bottom:1rem;"></div>
+    <div style="margin-bottom:0.75rem;">
+      <div style="font-size:0.7rem;font-weight:600;color:var(--azul-d);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.3rem;">Asunto</div>
+      <div id="preview-subject" style="font-size:0.9rem;font-weight:500;padding:0.5rem 0.75rem;background:var(--crema);border:1px solid var(--gris-l);border-radius:6px;"></div>
+    </div>
+    <div style="margin-bottom:0.75rem;">
+      <div style="font-size:0.7rem;font-weight:600;color:var(--azul-d);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:0.3rem;">Cuerpo</div>
+      <pre id="preview-body" style="font-family:'DM Sans',sans-serif;font-size:0.85rem;line-height:1.65;padding:0.75rem;background:var(--crema);border:1px solid var(--gris-l);border-radius:6px;white-space:pre-wrap;word-break:break-word;max-height:280px;overflow-y:auto;"></pre>
+    </div>
+    <div id="preview-attachment" style="display:none;font-size:0.8rem;color:var(--gris-t);">📎 Incluye adjunto</div>
+    <div style="margin-top:1.25rem;"><button class="btn btn-outline" onclick="cerrarModal('modal-preview')">Cerrar</button></div>
+  </div>
+</div>
+
+<!-- Editar Destinatario -->
+<div id="modal-editar-destinatario" class="modal-overlay" onclick="cerrarModalSiOverlay(event,'modal-editar-destinatario')">
+  <div class="modal-box" style="max-width:400px;">
+    <div class="modal-header">
+      <div class="card-title" style="border:none;margin:0;padding:0;">Editar Destinatario</div>
+      <button class="modal-close" onclick="cerrarModal('modal-editar-destinatario')">×</button>
+    </div>
+    <form id="form-editar-destinatario" method="POST">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label>Nombre</label><input type="text" name="name" id="ed-name" required></div>
+      <div class="form-group"><label>Email</label><input type="email" name="email" id="ed-email" required></div>
+      <div style="display:flex;gap:0.5rem;">
+        <button type="submit" class="btn btn-primary">Guardar</button>
+        <button type="button" class="btn btn-outline" onclick="cerrarModal('modal-editar-destinatario')">Cancelar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Asignar Grupo -->
+<div id="modal-asignar-grupo" class="modal-overlay" onclick="cerrarModalSiOverlay(event,'modal-asignar-grupo')">
+  <div class="modal-box" style="max-width:360px;">
+    <div class="modal-header">
+      <div class="card-title" style="border:none;margin:0;padding:0;">Asignar a grupo</div>
+      <button class="modal-close" onclick="cerrarModal('modal-asignar-grupo')">×</button>
+    </div>
+    <div id="grupo-form-container"></div>
+    <button class="btn btn-outline" style="margin-top:0.75rem;" onclick="cerrarModal('modal-asignar-grupo')">Cerrar</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<style>
+/* TABS */
+.tabs { display:flex; gap:0.3rem; margin-bottom:1.5rem; border-bottom:2px solid var(--gris-l); padding-bottom:0; }
+.tab-btn {
+  background:none; border:none; padding:0.55rem 1.2rem; cursor:pointer;
+  font-family:'DM Sans',sans-serif; font-size:0.85rem; font-weight:500;
+  color:var(--gris-t); border-bottom:2px solid transparent; margin-bottom:-2px;
+  transition:all 0.18s;
+}
+.tab-btn:hover { color:var(--azul-d); }
+.tab-btn.active { color:var(--azul-d); border-bottom-color:var(--dorado); font-weight:600; }
+.tab-content { display:none; }
+.tab-content.active { display:block; }
+/* MODAL */
+.modal-overlay {
+  display:none; position:fixed; inset:0; background:rgba(30,50,60,0.45);
+  z-index:500; align-items:center; justify-content:center; padding:1rem;
+}
+.modal-overlay.open { display:flex; }
+.modal-box {
+  background:var(--blanco); border-radius:14px; padding:2rem;
+  width:100%; max-width:540px; max-height:90vh; overflow-y:auto;
+  box-shadow:0 20px 60px rgba(61,95,110,0.2);
+}
+.modal-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; }
+.modal-close { background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--gris-t); line-height:1; padding:0 4px; }
+.modal-close:hover { color:var(--negro); }
+/* MISC */
+.chip { background:var(--crema); padding:1px 5px; border-radius:3px; font-size:0.82em; }
+.card-title.rojo { border-bottom-color:var(--rojo); }
+.active-filter { background:var(--azul-l) !important; border-color:var(--azul) !important; color:var(--azul-d) !important; }
+</style>
+
+<script>
+const csrfToken = () => document.querySelector('meta[name=csrf-token]').content;
+
+/* ── TABS ── */
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+}
+
+/* ── MODALES ── */
+function abrirModal(id)  { document.getElementById(id).classList.add('open'); }
+function cerrarModal(id) { document.getElementById(id).classList.remove('open'); }
+function cerrarModalSiOverlay(e, id) { if (e.target === e.currentTarget) cerrarModal(id); }
+
+/* ── SMTP ── */
+function testSmtp() {
+  showToast('Probando conexión SMTP…', true);
+  fetch('/smtp/test', {method:'POST', headers:{'X-CSRF-Token': csrfToken()}})
+    .then(r => r.json()).then(d => showToast(d.msg, d.ok))
+    .catch(() => showToast('Error al conectar.', false));
+}
+
+/* ── CAMPAÑA ── */
+function sendNow(id) {
+  showToast('Enviando emails…', true);
+  fetch('/campaigns/' + id + '/send_now', {method:'POST', headers:{'X-CSRF-Token': csrfToken()}})
+    .then(r => r.json())
+    .then(d => {
+      if (d.ok) { showToast('✓ Enviados: ' + d.sent + ' · Errores: ' + d.errors, true); setTimeout(() => location.reload(), 2500); }
+      else       { showToast('✗ ' + d.msg, false); }
+    })
+    .catch(() => showToast('Error inesperado.', false));
+}
+
+function abrirEditarCampana(id) {
+  fetch('/campaigns/' + id + '/get').then(r => r.json()).then(d => {
+    if (!d.ok) { showToast('Error al cargar campaña.', false); return; }
+    document.getElementById('ec-name').value    = d.name;
+    document.getElementById('ec-subject').value = d.subject;
+    document.getElementById('ec-body').value    = d.body;
+    document.getElementById('ec-hours').value   = d.interval_hours;
+    document.getElementById('ec-delay').value   = d.delay_seconds;
+    const grp = document.getElementById('ec-group');
+    if (grp) grp.value = d.group_id || '';
+    const oneshot = document.getElementById('ec-oneshot');
+    oneshot.checked = !!d.is_oneshot;
+    toggleScheduleEdit(oneshot);
+    if (d.scheduled_at) document.getElementById('ec-scheduled').value = d.scheduled_at.replace(' ','T').substring(0,16);
+    const attInfo = document.getElementById('ec-attachment-info');
+    if (d.attachment) {
+      attInfo.style.display = 'block';
+      document.getElementById('ec-attachment-name').textContent = d.attachment.substring(17);
+    } else {
+      attInfo.style.display = 'none';
+    }
+    document.getElementById('form-editar-campana').action = '/campaigns/' + id + '/update';
+    abrirModal('modal-editar-campana');
+  }).catch(() => showToast('Error inesperado.', false));
+}
+
+function previsualizarCampana(id) {
+  fetch('/campaigns/' + id + '/preview').then(r => r.json()).then(d => {
+    if (!d.ok) { showToast(d.msg || 'Error.', false); return; }
+    document.getElementById('preview-destinatario').textContent = 'Ejemplo para: ' + d.recipient;
+    document.getElementById('preview-subject').textContent = d.subject;
+    document.getElementById('preview-body').textContent    = d.body;
+    const att = document.getElementById('preview-attachment');
+    att.style.display = d.attachment ? 'block' : 'none';
+    abrirModal('modal-preview');
+  }).catch(() => showToast('Error inesperado.', false));
+}
+
+function toggleSchedule(cb) {
+  document.getElementById('scheduled-at-wrap').style.display = cb.checked ? 'block' : 'none';
+}
+function toggleScheduleEdit(cb) {
+  document.getElementById('ec-scheduled-wrap').style.display = cb.checked ? 'block' : 'none';
+}
+
+/* ── PLANTILLAS ── */
+function cargarPlantilla(id) {
+  if (!id) return;
+  fetch('/templates/' + id + '/get').then(r => r.json()).then(d => {
+    if (!d.ok) return;
+    document.querySelector('[name=subject]').value = d.subject;
+    document.querySelector('[name=body]').value    = d.body;
+  });
+}
+
+/* ── DESTINATARIOS ── */
+function abrirEditarDestinatario(id, nombre, email) {
+  document.getElementById('ed-name').value  = nombre;
+  document.getElementById('ed-email').value = email;
+  document.getElementById('form-editar-destinatario').action = '/recipients/' + id + '/update';
+  abrirModal('modal-editar-destinatario');
+}
+
+function abrirAsignarGrupo(rid) {
+  const groups = {{ groups | tojson }};
+  let html = '<div style="display:flex;flex-direction:column;gap:0.4rem;">';
+  groups.forEach(g => {
+    html += `<form method="POST" action="/groups/${g.id}/recipients/${rid}/toggle">
+      <input type="hidden" name="csrf_token" value="${csrfToken()}">
+      <button type="submit" class="btn btn-outline btn-sm" style="width:100%;justify-content:flex-start;">${g.name}</button>
+    </form>`;
+  });
+  html += '</div>';
+  document.getElementById('grupo-form-container').innerHTML = html;
+  abrirModal('modal-asignar-grupo');
+}
+
+/* ── FILTROS ── */
+let logStatusFilter = '';
+
+function filtrarLog() {
+  const q = document.getElementById('log-search').value.toLowerCase();
+  document.querySelectorAll('#log-table tbody tr').forEach(tr => {
+    const txt    = tr.textContent.toLowerCase();
+    const status = tr.dataset.status;
+    tr.style.display = txt.includes(q) && (!logStatusFilter || status === logStatusFilter) ? '' : 'none';
+  });
+}
+
+function filtrarLogStatus(status, btn) {
+  logStatusFilter = status;
+  document.querySelectorAll('.log-filter').forEach(b => b.classList.remove('active-filter'));
+  btn.classList.add('active-filter');
+  filtrarLog();
+}
+
+let recipGrupoFilter = 0;
+
+function filtrarDestinatarios() {
+  const q = (document.getElementById('recip-search')?.value || '').toLowerCase();
+  document.querySelectorAll('#recip-table tbody tr').forEach(tr => {
+    const name   = tr.dataset.name   || '';
+    const email  = tr.dataset.email  || '';
+    const groups = tr.dataset.groups || '';
+    const matchQ = !q || name.includes(q) || email.includes(q);
+    const matchG = !recipGrupoFilter || groups.split(',').includes(String(recipGrupoFilter));
+    tr.style.display = matchQ && matchG ? '' : 'none';
+  });
+}
+
+function filtrarGrupo(gid, btn) {
+  recipGrupoFilter = gid;
+  document.querySelectorAll('.recip-filter').forEach(b => b.classList.remove('active-filter'));
+  btn.classList.add('active-filter');
+  filtrarDestinatarios();
+}
+</script>
+{% endblock %}

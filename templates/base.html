@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Email Automation – TAME{% endblock %}</title>
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --azul:    #5a7f8f;
+    --azul-d:  #3d5f6e;
+    --azul-l:  #e8f0f3;
+    --dorado:  #b5a050;
+    --dorado-l:#d4bc6a;
+    --blanco:  #ffffff;
+    --crema:   #f7f7f5;
+    --gris-l:  #e8e8e4;
+    --gris-m:  #d0d0ca;
+    --gris-t:  #888880;
+    --negro:   #1a1a18;
+    --verde:   #4a7c59;
+    --verde-bg:#edf5f0;
+    --rojo:    #a04040;
+    --rojo-bg: #faeaea;
+    --naranja: #b07030;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'DM Sans', sans-serif; background: var(--crema); color: var(--negro); min-height: 100vh; line-height: 1.65; }
+
+  /* NAV */
+  nav {
+    background: var(--blanco); border-bottom: 1px solid var(--gris-l);
+    padding: 0 2rem; height: 66px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+    box-shadow: 0 1px 0 var(--gris-l), 0 4px 16px rgba(61,95,110,0.06);
+  }
+  .nav-brand {
+    display: flex; align-items: center; gap: 0.85rem;
+  }
+  .nav-badge {
+    background: var(--azul-d); color: #fff;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.1rem; font-weight: 600; letter-spacing: 0.06em;
+    padding: 4px 12px; border-radius: 6px;
+    position: relative;
+  }
+  .nav-badge::after {
+    content: '';
+    position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+    background: var(--dorado); border-radius: 0 0 4px 4px;
+  }
+  .nav-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.15rem; font-weight: 600; color: var(--azul-d);
+    letter-spacing: 0.02em;
+  }
+  .nav-title span { color: var(--dorado); font-style: italic; }
+  .nav-links { display: flex; align-items: center; gap: 0.35rem; }
+  .nav-links a {
+    color: var(--gris-t); text-decoration: none; font-size: 0.82rem; font-weight: 500;
+    padding: 0.4rem 0.85rem; border-radius: 6px; transition: all 0.18s;
+  }
+  .nav-links a:hover { color: var(--azul-d); background: var(--crema); }
+  .nav-user {
+    font-size: 0.78rem; color: var(--gris-t);
+    padding: 0.3rem 0.85rem; border-radius: 20px;
+    border: 1px solid var(--gris-l); font-weight: 500;
+  }
+
+  /* MAIN */
+  main { max-width: 1240px; margin: 0 auto; padding: 2.5rem 2rem; }
+
+  /* PAGE HEADER */
+  .page-header { margin-bottom: 2rem; }
+  .page-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 2rem; font-weight: 600; color: var(--azul-d);
+    border-bottom: 2px solid var(--dorado);
+    padding-bottom: 0.4rem; display: inline-block;
+    line-height: 1.2; margin-bottom: 0.3rem;
+  }
+  .page-sub { font-size: 0.82rem; color: var(--gris-t); }
+  .section-label {
+    font-size: 0.7rem; font-weight: 600; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--dorado); margin-bottom: 1rem;
+  }
+
+  /* GRID */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4,1fr); gap: 1.25rem; }
+
+  /* CARDS */
+  .card {
+    background: var(--blanco); border: 1px solid var(--gris-l);
+    border-radius: 12px; padding: 1.5rem;
+    box-shadow: 0 1px 3px rgba(61,95,110,0.05), 0 4px 12px rgba(61,95,110,0.04);
+  }
+  .card-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.1rem; font-weight: 600; color: var(--azul-d);
+    border-bottom: 1px solid var(--gris-l);
+    padding-bottom: 0.6rem; margin-bottom: 1.2rem;
+  }
+  .card-title.gold { border-bottom-color: var(--dorado); }
+
+  /* STAT CARDS */
+  .stat-card {
+    background: var(--blanco); border: 1px solid var(--gris-l);
+    border-radius: 12px; padding: 1.15rem 1.4rem;
+    border-left: 3px solid var(--azul-d);
+    box-shadow: 0 1px 3px rgba(61,95,110,0.05);
+    display: flex; align-items: center; gap: 1rem;
+  }
+  .stat-card.gold  { border-left-color: var(--dorado); }
+  .stat-card.verde { border-left-color: var(--verde); }
+  .stat-card.rojo  { border-left-color: var(--rojo); }
+  .stat-icon {
+    width: 42px; height: 42px; border-radius: 9px;
+    background: var(--azul-l); display: flex;
+    align-items: center; justify-content: center; flex-shrink: 0; font-size: 1.2rem;
+  }
+  .stat-card.gold  .stat-icon { background: #faf7ee; }
+  .stat-card.verde .stat-icon { background: var(--verde-bg); }
+  .stat-card.rojo  .stat-icon { background: var(--rojo-bg); }
+  .stat-label { font-size: 0.7rem; color: var(--gris-t); font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; }
+  .stat-value {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.9rem; font-weight: 600; color: var(--azul-d); line-height: 1;
+  }
+  .stat-card.gold  .stat-value { color: var(--dorado); }
+  .stat-card.verde .stat-value { color: var(--verde); }
+  .stat-card.rojo  .stat-value { color: var(--rojo); }
+
+  /* FORMS */
+  .form-group { margin-bottom: 1.1rem; }
+  label {
+    display: block; font-size: 0.75rem; font-weight: 600;
+    color: var(--azul-d); margin-bottom: 0.35rem;
+    text-transform: uppercase; letter-spacing: 0.05em;
+  }
+  input[type=text], input[type=email], input[type=password],
+  input[type=number], textarea, select {
+    width: 100%; background: var(--blanco);
+    border: 1.5px solid var(--gris-l); border-radius: 7px;
+    padding: 0.58rem 0.9rem; color: var(--negro);
+    font-family: 'DM Sans', sans-serif; font-size: 0.88rem;
+    transition: border-color 0.18s, box-shadow 0.18s; outline: none;
+  }
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--azul);
+    box-shadow: 0 0 0 3px rgba(90,127,143,0.12);
+  }
+  textarea { resize: vertical; min-height: 120px; line-height: 1.6; }
+  input[type=checkbox] { accent-color: var(--azul); width: auto; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+  .form-hint { font-size: 0.76rem; color: var(--gris-t); margin-top: 0.3rem; }
+
+  /* BUTTONS */
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.52rem 1.15rem; border-radius: 7px; border: none; cursor: pointer;
+    font-family: 'DM Sans', sans-serif; font-size: 0.84rem; font-weight: 500;
+    text-decoration: none; transition: all 0.18s; white-space: nowrap; letter-spacing: 0.01em;
+  }
+  .btn-primary { background: var(--azul-d); color: #fff; }
+  .btn-primary:hover { background: var(--azul); box-shadow: 0 3px 10px rgba(61,95,110,0.25); }
+  .btn-gold { background: var(--dorado); color: #fff; }
+  .btn-gold:hover { background: #9a8840; }
+  .btn-outline { background: transparent; border: 1.5px solid var(--gris-m); color: var(--azul-d); }
+  .btn-outline:hover { border-color: var(--azul); background: var(--azul-l); }
+  .btn-danger { background: var(--rojo-bg); color: var(--rojo); border: 1px solid #e8b8b8; }
+  .btn-danger:hover { background: var(--rojo); color: #fff; }
+  .btn-verde { background: var(--verde); color: #fff; }
+  .btn-verde:hover { filter: brightness(0.88); }
+  .btn-sm { padding: 0.34rem 0.8rem; font-size: 0.78rem; }
+  .btn-full { width: 100%; justify-content: center; }
+
+  /* TABLE */
+  .table-wrap { overflow-x: auto; border-radius: 8px; border: 1px solid var(--gris-l); }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  thead { background: var(--crema); }
+  th {
+    text-align: left; padding: 0.65rem 0.9rem;
+    color: var(--azul-d); font-size: 0.71rem;
+    font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    border-bottom: 2px solid var(--gris-l);
+  }
+  td { padding: 0.7rem 0.9rem; border-bottom: 1px solid var(--gris-l); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: var(--crema); }
+
+  /* BADGES */
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 10px; border-radius: 20px;
+    font-size: 0.72rem; font-weight: 500; letter-spacing: 0.03em;
+  }
+  .badge::before { content:''; width:5px; height:5px; border-radius:50%; flex-shrink:0; }
+  .badge-verde  { background: var(--verde-bg); color: var(--verde); border: 1px solid #b8ddc4; }
+  .badge-verde::before  { background: var(--verde); }
+  .badge-rojo   { background: var(--rojo-bg); color: var(--rojo); border: 1px solid #e8b8b8; }
+  .badge-rojo::before   { background: var(--rojo); }
+  .badge-azul   { background: var(--azul-l); color: var(--azul-d); border: 1px solid #c4d8e0; }
+  .badge-azul::before   { background: var(--azul-d); }
+  .badge-dorado { background: #faf7ee; color: var(--dorado); border: 1px solid #e8d898; }
+  .badge-dorado::before { background: var(--dorado); }
+  .badge-muted  { background: #f0f0ea; color: #666; border: 1px solid #ddd; }
+  .badge-muted::before  { background: #bbb; }
+
+  /* FLASH */
+  .flash-container { max-width: 1240px; margin: 1rem auto 0; padding: 0 2rem; }
+  .flash { padding: 0.75rem 1.1rem; border-radius: 8px; font-size: 0.85rem; margin-bottom: 0.5rem; }
+  .flash.success { background: var(--verde-bg); border: 1px solid #b8ddc4; color: var(--verde); }
+  .flash.error   { background: var(--rojo-bg);  border: 1px solid #e8b8b8; color: var(--rojo); }
+
+  /* TOGGLE */
+  .toggle-btn { background: none; border: none; cursor: pointer; padding: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; font-family: 'DM Sans', sans-serif; color: var(--gris-t); transition: color 0.18s; }
+  .toggle-btn.on { color: var(--verde); }
+  .toggle-pill { width: 34px; height: 19px; border-radius: 100px; background: var(--gris-m); position: relative; transition: background 0.2s; flex-shrink: 0; }
+  .toggle-btn.on .toggle-pill { background: var(--verde); }
+  .toggle-pill::after { content:''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: #fff; transition: transform 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+  .toggle-btn.on .toggle-pill::after { transform: translateX(15px); }
+
+  /* TOAST */
+  .toast {
+    position: fixed; bottom: 1.5rem; right: 1.5rem;
+    background: var(--blanco); border: 1px solid var(--gris-l);
+    border-radius: 10px; padding: 0.85rem 1.2rem;
+    font-size: 0.84rem; font-weight: 500;
+    z-index: 9999; box-shadow: 0 8px 30px rgba(61,95,110,0.15);
+    transform: translateY(80px); opacity: 0;
+    transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    max-width: 320px; border-left: 3px solid var(--azul-d);
+  }
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.ok  { border-left-color: var(--verde); }
+  .toast.err { border-left-color: var(--rojo); }
+
+  /* SECTION GAP */
+  .section-gap { margin-top: 2rem; }
+  .hr-gold { border: none; border-top: 1px solid var(--dorado-l); opacity: 0.4; margin: 1.4rem 0; }
+  .empty-state { text-align: center; padding: 2rem 1rem; color: var(--gris-t); font-size: 0.85rem; }
+  .empty-state .serif { font-family: 'Cormorant Garamond', serif; font-size: 1.1rem; color: var(--gris-m); display: block; margin-bottom: 0.4rem; }
+  .actions { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+  .mono { font-family: 'DM Mono', monospace; font-size: 0.8rem; }
+
+  @media (max-width: 1024px) { .grid-4 { grid-template-columns: repeat(2,1fr); } }
+  @media (max-width: 768px) { .grid-2, .grid-4 { grid-template-columns: 1fr; } .form-row { grid-template-columns: 1fr; } main { padding: 1.2rem 1rem; } }
+</style>
+</head>
+<body>
+{% if session.user_id %}
+<nav>
+  <div class="nav-brand">
+    <div class="nav-badge">TAME</div>
+    <div class="nav-title">Email <span>Automation</span></div>
+  </div>
+  <div class="nav-links">
+    <a href="{{ url_for('dashboard') }}">Dashboard</a>
+    <a href="{{ url_for('logout') }}">Salir</a>
+    <span class="nav-user">{{ session.username }}</span>
+  </div>
+</nav>
+{% endif %}
+
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-container">
+    {% for cat, msg in messages %}
+    <div class="flash {{ cat }}">{{ msg }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
+{% endwith %}
+
+{% block content %}{% endblock %}
+
+<div class="toast" id="toast"></div>
+<script>
+function showToast(msg, ok=true) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + (ok ? 'ok' : 'err');
+  setTimeout(() => t.className = 'toast', 3500);
+}
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
